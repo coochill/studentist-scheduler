@@ -75,36 +75,8 @@ function App() {
 
   useEffect(() => {
     if (!authenticated) return
-    let active = true
-    const version = ++refreshVersion.current
-
-    Promise.all([
-      api.getPatients(),
-      api.getAppointments(),
-      api.getCaseTypes(),
-    ])
-      .then(([patientData, appointmentData, caseTypeData]) => {
-        if (!active || version !== refreshVersion.current) return
-        setPatients(patientData)
-        setAppointments(appointmentData)
-        setCaseTypes(caseTypeData)
-      })
-      .catch(() => {
-        if (active && version === refreshVersion.current) {
-          setLoadError('Unable to load live clinic data. Start the Laravel API and try again.')
-        }
-      })
-      .finally(() => {
-        if (active && version === refreshVersion.current) {
-          setIsLoading(false)
-          setIsRefreshing(false)
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [authenticated])
+    void refreshData()
+  }, [authenticated, refreshData])
 
   function addPatient(patient: Patient) {
     setPatients((current) => [...current, patient].sort((a, b) => `${a.last_name}${a.first_name}`.localeCompare(`${b.last_name}${b.first_name}`)))
@@ -117,6 +89,16 @@ function App() {
   }
 
   function updatePatient(updated: Patient) {
+    const previous = patients.find((patient) => patient.id === updated.id)
+    if (previous) {
+      const retainedCaseIds = new Set(updated.patient_cases.map((patientCase) => patientCase.id))
+      const removedCaseIds = new Set(previous.patient_cases
+        .filter((patientCase) => !retainedCaseIds.has(patientCase.id))
+        .map((patientCase) => patientCase.id))
+      if (removedCaseIds.size > 0) {
+        setAppointments((current) => current.filter((appointment) => !removedCaseIds.has(appointment.patient_case_id)))
+      }
+    }
     setPatients((current) =>
       current.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
     )
@@ -154,7 +136,8 @@ function App() {
           onUpdated={updatePatient}
           onDeleted={(id) => {
             setPatients((current) => current.filter((patient) => patient.id !== id))
-            void refreshData()
+            setAppointments((current) => current.filter((appointment) => appointment.patient_case.patient.id !== id))
+            refreshInBackground()
           }}
           onAppointmentUpdated={updateAppointment}
           onAppointmentDeleted={deleteAppointment}

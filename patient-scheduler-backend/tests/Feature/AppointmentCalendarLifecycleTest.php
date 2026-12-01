@@ -89,6 +89,37 @@ class AppointmentCalendarLifecycleTest extends TestCase
         $this->assertDatabaseCount('appointments', 0);
     }
 
+    public function test_scheduled_time_conflicts_are_rejected_but_cancelled_appointments_can_be_moved(): void
+    {
+        [$user, $task] = $this->makeTask();
+        $otherTask = PatientCaseTask::create([
+            'patient_case_id' => $task->patient_case_id,
+            'title' => 'Follow-up',
+            'status' => 'pending',
+        ]);
+        $this->actingAs($user, 'sanctum');
+
+        $appointment = $this->postJson('/api/appointments', $this->payload($task->id))
+            ->assertCreated()
+            ->json();
+
+        $otherPayload = $this->payload($otherTask->id);
+        $otherPayload['start_time'] = '10:15';
+        $otherPayload['end_time'] = '11:00';
+        $this->postJson('/api/appointments', $otherPayload)->assertCreated();
+
+        $conflictingPayload = $this->payload($task->id);
+        $conflictingPayload['start_time'] = '10:30';
+        $conflictingPayload['end_time'] = '10:45';
+        $this->putJson('/api/appointments/'.$appointment['id'], $conflictingPayload)
+            ->assertStatus(409);
+
+        $conflictingPayload['status'] = 'cancelled';
+        $this->putJson('/api/appointments/'.$appointment['id'], $conflictingPayload)
+            ->assertOk()
+            ->assertJsonPath('status', 'cancelled');
+    }
+
     public function test_patient_case_and_task_access_is_scoped_to_the_owner(): void
     {
         [$owner, $task] = $this->makeTask();

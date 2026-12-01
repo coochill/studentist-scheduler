@@ -225,6 +225,10 @@ class AppointmentController extends Controller
 
     private function ensureNoConflict(array $validated, ?Appointment $appointment = null): void
     {
+        if (($validated['status'] ?? $appointment?->status) === 'cancelled') {
+            return;
+        }
+
         $conflict = Appointment::query()
             ->where('appointment_date', $validated['appointment_date'])
             ->where('status', '!=', 'cancelled')

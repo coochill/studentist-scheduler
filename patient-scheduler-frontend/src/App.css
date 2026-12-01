@@ -846,6 +846,18 @@ html, body {
   font-size: var(--font-size-sm);
 }
 
+.appointment-edit-fields label {
+  display: grid;
+  gap: var(--spacing-xs);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.success-text {
+  color: var(--color-success);
+  font-size: var(--font-size-xs);
+}
+
 .appointment-edit-fields input:focus,
 .appointment-edit-fields select:focus {
   outline: none;
@@ -2121,6 +2133,7 @@ html, body {
 .calendar-weekdays span { padding: var(--spacing-md); color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); letter-spacing: .08em; text-transform: uppercase; }
 .calendar-day { min-width: 0; min-height: 112px; padding: var(--spacing-sm); border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); cursor: pointer; transition: background var(--transition-fast); }
 .calendar-day:hover { background: var(--color-bg); }
+.calendar-day.drop-target { outline: 2px dashed var(--color-primary); outline-offset: -3px; background: var(--color-primary-pale); }
 .calendar-day:nth-child(7n) { border-right: 0; }
 .calendar-day:nth-last-child(-n+7) { border-bottom: 0; }
 .week-view .calendar-day { min-height: 380px; }
@@ -2128,6 +2141,8 @@ html, body {
 .calendar-day.today .day-number { background: var(--color-accent); color: #fff; font-weight: var(--font-weight-bold); }
 .calendar-day.outside-month { background: var(--color-bg); opacity: .56; }
 .calendar-event { display: block; width: 100%; margin: 3px 0; overflow: hidden; border: 0; border-left: 3px solid currentColor; border-radius: 3px; padding: 5px 6px; background: color-mix(in srgb, currentColor 13%, var(--color-surface)); color: var(--event-color); font: inherit; font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.calendar-event[draggable="true"] { cursor: grab; }
+.calendar-event.dragging { opacity: .4; cursor: grabbing; }
 .calendar-event span { font-weight: var(--font-weight-normal); }
 .calendar-event.completed { opacity: .62; text-decoration: line-through; }
 .calendar-event.coral { --event-color: #e76f51; }.calendar-event.teal { --event-color: #20a187; }.calendar-event.blue { --event-color: #4c8ed9; }.calendar-event.gold { --event-color: #d09a2c; }.calendar-event.rose { --event-color: #c85b81; }.calendar-event.mint { --event-color: #55ad83; }.calendar-event.violet { --event-color: #8f78d2; }.calendar-event.orange { --event-color: #d77839; }

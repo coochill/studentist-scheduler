@@ -18,6 +18,7 @@ class CaseTypeController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $this->validatedData($request);
+        $validated['active'] = $validated['active'] ?? true;
 
         $caseType = DB::transaction(function () use ($validated) {
             $items = $validated['checklist_items'] ?? [];
