@@ -2,6 +2,7 @@ export interface CaseType {
   id: number
   name: string
   description: string | null
+  active: boolean
   checklist_items?: ChecklistItem[]
 }
 
@@ -94,6 +95,32 @@ export interface AppointmentPayload {
   notes: string | null
 }
 
+export interface GoogleCalendarConnectionStatus {
+  connected: boolean
+  email: string | null
+  status: string | null
+  last_synced_at: string | null
+}
+
+export interface GoogleCalendarSyncStatus {
+  total: number
+  synced: number
+  failed: number
+  pending: number
+  last_synced_at: string | null
+  failures: Array<{ appointment_id: number; error: string | null }>
+}
+
+export interface GoogleCalendarSyncResult {
+  total: number
+  synced: number
+  failed: number
+  has_more: boolean
+  next_after_appointment_id?: number | null
+  next_after_mapping_id?: number | null
+  results: Array<{ appointment_id: number; synced: boolean; error: string | null }>
+}
+
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000/api'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -113,7 +140,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(`API request failed with status ${response.status}`)
+    let message = `API request failed with status ${response.status}`
+    try {
+      const body = await response.json() as { message?: string }
+      if (body.message) message = body.message
+    } catch {
+      // Some failed responses do not include a JSON body.
+    }
+    throw new Error(message)
   }
 
   if (response.status === 204) {
@@ -161,7 +195,7 @@ export const api = {
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   }),
-  updateCaseType: (id: number, payload: { name: string; description: string | null; checklist_items: string[] }) => request<CaseType>(`/case-types/${id}`, {
+  updateCaseType: (id: number, payload: { name: string; description: string | null; checklist_items: string[]; active?: boolean }) => request<CaseType>(`/case-types/${id}`, {
     method: 'PUT',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -183,6 +217,27 @@ export const api = {
   deleteAppointment: (id: number) => request<void>(`/appointments/${id}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
+  }),
+  getGoogleCalendarStatus: () => request<GoogleCalendarConnectionStatus>('/google-calendar/status'),
+  getGoogleCalendarSyncStatus: () => request<GoogleCalendarSyncStatus>('/google-calendar/sync/status'),
+  connectGoogleCalendar: () => request<{ authorization_url: string }>('/google-calendar/connect', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  }),
+  disconnectGoogleCalendar: () => request<{ connected: false }>('/google-calendar/disconnect', {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  }),
+  syncGoogleCalendar: (afterAppointmentId?: number) => request<GoogleCalendarSyncResult>('/google-calendar/sync', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(afterAppointmentId ? { after_appointment_id: afterAppointmentId } : {}),
+  }),
+  retryGoogleCalendarSync: (afterMappingId?: number) => request<GoogleCalendarSyncResult>('/google-calendar/sync/retry', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(afterMappingId ? { after_mapping_id: afterMappingId } : {}),
   }),
   updatePatientCaseTask: (id: number, payload: Pick<PatientCaseTask, 'start_date' | 'expected_end_date' | 'completed_date' | 'status'>) => request<PatientCaseTask>(`/patient-case-tasks/${id}`, {
     method: 'PUT',

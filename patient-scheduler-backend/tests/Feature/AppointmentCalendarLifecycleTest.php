@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Appointment;
+use App\Models\AppointmentGoogleCalendarEvent;
 use App\Models\CaseType;
 use App\Models\GoogleCalendarConnection;
 use App\Models\PatientCase;
@@ -88,12 +89,111 @@ class AppointmentCalendarLifecycleTest extends TestCase
         $this->assertDatabaseCount('appointments', 0);
     }
 
+    public function test_patient_case_and_task_access_is_scoped_to_the_owner(): void
+    {
+        [$owner, $task] = $this->makeTask();
+        $patient = $task->patientCase->patient;
+        $otherUser = User::factory()->create();
+
+        $this->actingAs($otherUser, 'sanctum')
+            ->getJson('/api/patients')
+            ->assertOk()
+            ->assertExactJson([]);
+
+        $this->getJson('/api/patients/'.$patient->id)->assertNotFound();
+        $this->putJson('/api/patients/'.$patient->id, [
+            'first_name' => 'Changed',
+            'last_name' => 'Patient',
+        ])->assertNotFound();
+        $this->deleteJson('/api/patients/'.$patient->id)->assertNotFound();
+
+        $this->getJson('/api/patient-cases/'.$task->patient_case_id)->assertNotFound();
+        $this->putJson('/api/patient-cases/'.$task->patient_case_id, [
+            'patient_id' => $patient->id,
+            'case_type_id' => $task->patientCase->case_type_id,
+        ])->assertNotFound();
+        $this->deleteJson('/api/patient-cases/'.$task->patient_case_id)->assertNotFound();
+
+        $this->postJson('/api/patient-cases', [
+            'patient_id' => $patient->id,
+            'case_type_id' => $task->patientCase->case_type_id,
+        ])->assertNotFound();
+
+        $this->getJson('/api/patient-case-tasks?patient_case_id='.$task->patient_case_id)
+            ->assertOk()
+            ->assertExactJson([]);
+        $this->putJson('/api/patient-case-tasks/'.$task->id, [
+            'status' => 'pending',
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('patients', ['id' => $patient->id, 'user_id' => $owner->id]);
+    }
+
+    public function test_deleting_a_patient_case_schedules_deletion_of_its_calendar_event(): void
+    {
+        [$user, $task] = $this->makeTask();
+        $appointment = $this->createAppointment($task);
+        AppointmentGoogleCalendarEvent::create([
+            'user_id' => $user->id,
+            'appointment_id' => $appointment->id,
+            'google_calendar_id' => 'primary',
+            'google_event_id' => 'event-123',
+            'status' => 'synced',
+            'sync_action' => 'upsert',
+        ]);
+        $this->actingAs($user, 'sanctum')
+            ->deleteJson('/api/patient-cases/'.$task->patient_case_id)
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('patient_cases', ['id' => $task->patient_case_id]);
+        $this->assertDatabaseMissing('appointments', ['id' => $appointment->id]);
+        $this->assertDatabaseHas('appointment_google_calendar_events', [
+            'appointment_id' => null,
+            'deleted_appointment_id' => $appointment->id,
+            'google_event_id' => 'event-123',
+            'sync_action' => 'delete',
+            'status' => 'failed',
+        ]);
+    }
+
+    public function test_deleting_a_patient_schedules_deletion_of_its_calendar_event(): void
+    {
+        [$user, $task] = $this->makeTask();
+        $appointment = $this->createAppointment($task);
+        AppointmentGoogleCalendarEvent::create([
+            'user_id' => $user->id,
+            'appointment_id' => $appointment->id,
+            'google_calendar_id' => 'primary',
+            'google_event_id' => 'event-456',
+            'status' => 'synced',
+            'sync_action' => 'upsert',
+        ]);
+        $this->actingAs($user, 'sanctum')
+            ->deleteJson('/api/patients/'.$task->patientCase->patient_id)
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('patients', ['id' => $task->patientCase->patient_id]);
+        $this->assertDatabaseHas('appointment_google_calendar_events', [
+            'appointment_id' => null,
+            'deleted_appointment_id' => $appointment->id,
+            'google_event_id' => 'event-456',
+            'sync_action' => 'delete',
+            'status' => 'failed',
+        ]);
+    }
+
     private function makeTaskWithAppointment(): array
     {
         [$user, $task] = $this->makeTask();
-        $patientCase = $task->patientCase;
+        $appointment = $this->createAppointment($task);
+
+        return [$user, $task, $appointment];
+    }
+
+    private function createAppointment(PatientCaseTask $task): Appointment
+    {
         $appointment = Appointment::create([
-            'patient_case_id' => $patientCase->id,
+            'patient_case_id' => $task->patient_case_id,
             'appointment_date' => '2026-12-01',
             'start_time' => '09:30',
             'end_time' => '10:15',
@@ -101,7 +201,7 @@ class AppointmentCalendarLifecycleTest extends TestCase
         ]);
         $appointment->tasks()->attach($task->id);
 
-        return [$user, $task, $appointment];
+        return $appointment;
     }
 
     private function makeTask(): array

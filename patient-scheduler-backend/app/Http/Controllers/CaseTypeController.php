@@ -79,9 +79,14 @@ class CaseTypeController extends Controller
 
     private function validatedData(Request $request, ?CaseType $caseType = null): array
     {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
+
         return $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('case_types', 'name')->ignore($caseType)],
             'description' => ['nullable', 'string'],
+            'active' => ['sometimes', 'boolean'],
             'checklist_items' => ['sometimes', 'array'],
             'checklist_items.*' => ['string', 'max:255'],
         ]);

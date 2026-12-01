@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\GoogleCalendarController;
 use App\Models\GoogleCalendarConnection;
 use App\Models\User;
+use Google\Client as GoogleClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Mockery;
 use Tests\TestCase;
 
 class GoogleCalendarConnectionTest extends TestCase
@@ -96,5 +100,93 @@ class GoogleCalendarConnectionTest extends TestCase
     {
         $this->get('/oauth/google-calendar/callback?state=unknown-state')
             ->assertRedirectContains('google_calendar=invalid_state');
+    }
+
+    public function test_callback_saves_verified_identity_when_an_id_token_is_returned(): void
+    {
+        $user = User::factory()->create();
+        $client = Mockery::mock(GoogleClient::class);
+        $client->shouldReceive('fetchAccessTokenWithAuthCode')
+            ->once()
+            ->with('valid-code')
+            ->andReturn(['access_token' => 'access-token', 'refresh_token' => 'refresh-token', 'id_token' => 'id-token']);
+        $client->shouldReceive('setAccessToken')->once();
+        $client->shouldReceive('verifyIdToken')
+            ->once()
+            ->andReturn(['sub' => 'google-user-123', 'email' => 'owner@example.test']);
+        $this->useGoogleClient($client);
+        Cache::put('google-calendar-oauth:state-123', $user->getKey(), now()->addMinutes(10));
+
+        $this->get('/oauth/google-calendar/callback?state=state-123&code=valid-code')
+            ->assertRedirectContains('google_calendar=connected');
+
+        $this->assertDatabaseHas('google_calendar_connections', [
+            'user_id' => $user->getKey(),
+            'google_account_id' => 'google-user-123',
+            'google_email' => 'owner@example.test',
+        ]);
+    }
+
+    public function test_callback_succeeds_without_optional_id_token_identity(): void
+    {
+        $user = User::factory()->create();
+        $client = Mockery::mock(GoogleClient::class);
+        $client->shouldReceive('fetchAccessTokenWithAuthCode')
+            ->once()
+            ->with('valid-code')
+            ->andReturn(['access_token' => 'access-token', 'refresh_token' => 'refresh-token']);
+        $client->shouldReceive('setAccessToken')->once();
+        $client->shouldNotReceive('verifyIdToken');
+        $this->useGoogleClient($client);
+        Cache::put('google-calendar-oauth:state-456', $user->getKey(), now()->addMinutes(10));
+
+        $this->get('/oauth/google-calendar/callback?state=state-456&code=valid-code')
+            ->assertRedirectContains('google_calendar=connected');
+
+        $this->assertDatabaseHas('google_calendar_connections', [
+            'user_id' => $user->getKey(),
+            'google_account_id' => null,
+            'google_email' => null,
+        ]);
+    }
+
+    public function test_callback_handles_access_denial(): void
+    {
+        $user = User::factory()->create();
+        Cache::put('google-calendar-oauth:state-denied', $user->getKey(), now()->addMinutes(10));
+        $this->get('/oauth/google-calendar/callback?state=state-denied&error=access_denied')
+            ->assertRedirectContains('google_calendar=denied');
+        $this->assertDatabaseMissing('google_calendar_connections', ['user_id' => $user->getKey()]);
+    }
+
+    public function test_callback_handles_an_invalid_authorization_code(): void
+    {
+        $user = User::factory()->create();
+        $client = Mockery::mock(GoogleClient::class);
+        $client->shouldReceive('fetchAccessTokenWithAuthCode')
+            ->once()
+            ->with('invalid-code')
+            ->andReturn(['error' => 'invalid_grant']);
+        $this->useGoogleClient($client);
+        Cache::put('google-calendar-oauth:state-789', $user->getKey(), now()->addMinutes(10));
+
+        $this->get('/oauth/google-calendar/callback?state=state-789&code=invalid-code')
+            ->assertRedirectContains('google_calendar=authorization_failed');
+        $this->assertDatabaseMissing('google_calendar_connections', ['user_id' => $user->getKey()]);
+    }
+
+    private function useGoogleClient(GoogleClient $client): void
+    {
+        $controller = new class($client) extends GoogleCalendarController
+        {
+            public function __construct(private GoogleClient $mockClient) {}
+
+            protected function client(): GoogleClient
+            {
+                return $this->mockClient;
+            }
+        };
+
+        $this->app->instance(GoogleCalendarController::class, $controller);
     }
 }

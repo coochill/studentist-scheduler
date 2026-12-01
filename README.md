@@ -506,6 +506,32 @@ Then open [http://localhost](http://localhost) again.
 
 Normal updates preserve the database volume and are intended to retain patient records. Back up the database before updating.
 
+### Google Calendar integration
+
+Google Calendar sync is optional and one-way: SchedPx sends appointment time changes to Google Calendar, but Google Calendar never changes patient records. Calendar entries use the generic title “SchedPx Appointment” and do not contain patient names, notes, or clinical details.
+
+To enable it:
+
+1. In Google Cloud, enable the Google Calendar API and create an OAuth 2.0 web application client.
+2. Add this authorized redirect URI for the local Docker setup: `http://localhost:8000/oauth/google-calendar/callback`.
+3. Set the Google client values in `patient-scheduler-backend/.env`:
+
+   ```env
+   GOOGLE_CALENDAR_CLIENT_ID=your_client_id
+   GOOGLE_CALENDAR_CLIENT_SECRET=your_client_secret
+   GOOGLE_CALENDAR_REDIRECT_URI=http://localhost:8000/oauth/google-calendar/callback
+   ```
+
+4. Set `FRONTEND_URL=http://localhost` in the repository `.env`, then recreate the backend container so it reads the configuration:
+
+   ```powershell
+   docker compose -f docker-compose.prod.yml up -d --force-recreate backend
+   ```
+
+5. In SchedPx, open **Settings**, connect Google Calendar, and approve the requested Calendar events permission. Use **Sync appointments** for the initial sync; new appointment changes are synchronized automatically. Failed syncs remain visible in Settings for retry.
+
+For a hosted deployment, replace the local redirect URI and frontend URL with the HTTPS URLs configured in the Google OAuth client. Keep the client secret only in the backend environment file; never add it to source control.
+
 ### Backing up patient records
 
 Create regular backups, especially before updating the application or making major changes to the computer.
