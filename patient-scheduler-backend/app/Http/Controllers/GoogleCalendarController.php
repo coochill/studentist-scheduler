@@ -7,7 +7,6 @@ use App\Models\AppointmentGoogleCalendarEvent;
 use App\Models\GoogleCalendarConnection;
 use App\Services\GoogleCalendarSyncService;
 use Google\Client as GoogleClient;
-use Google\Service\Oauth2;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -45,18 +44,22 @@ class GoogleCalendarController extends Controller
         $appointments = Appointment::query()
             ->whereHas('patientCase.patient', fn ($query) => $query->where('user_id', $userId));
         $mappings = AppointmentGoogleCalendarEvent::query()->where('user_id', $userId);
+        $pending = (clone $appointments)->where(function (Builder $builder): void {
+            $builder->whereDoesntHave('googleCalendarEvent')
+                ->orWhereHas('googleCalendarEvent', fn (Builder $query) => $query->where('status', 'pending'));
+        });
 
         return response()->json([
             'total' => (clone $appointments)->count(),
             'synced' => (clone $mappings)->where('status', 'synced')->count(),
             'failed' => (clone $mappings)->where('status', 'failed')->count(),
-            'pending' => (clone $appointments)->whereDoesntHave('googleCalendarEvent')->count(),
+            'pending' => $pending->count(),
             'last_synced_at' => (clone $mappings)
                 ->where('status', 'synced')
                 ->max('last_synced_at'),
             'failures' => (clone $mappings)
                 ->where('status', 'failed')
-                ->orderBy('id')
+                ->orderByDesc('id')
                 ->limit(100)
                 ->get()
                 ->map(fn (AppointmentGoogleCalendarEvent $mapping): array => [
@@ -194,12 +197,12 @@ class GoogleCalendarController extends Controller
             }
 
             $client->setAccessToken($token);
-            $googleUser = (new Oauth2($client))->userinfo->get();
             $connection = GoogleCalendarConnection::firstOrNew(['user_id' => $userId]);
+            $identity = isset($token['id_token']) ? $client->verifyIdToken($token['id_token']) : false;
 
             $connection->fill([
-                'google_account_id' => $googleUser->getId(),
-                'google_email' => $googleUser->getEmail(),
+                'google_account_id' => $identity['sub'] ?? $connection->google_account_id,
+                'google_email' => $identity['email'] ?? $connection->google_email,
                 'refresh_token' => $token['refresh_token'] ?? $connection->refresh_token,
                 'status' => 'connected',
             ]);
@@ -242,7 +245,7 @@ class GoogleCalendarController extends Controller
         return response()->json(['connected' => false]);
     }
 
-    private function client(): GoogleClient
+    protected function client(): GoogleClient
     {
         $client = new GoogleClient;
         $client->setClientId((string) config('services.google_calendar.client_id'));

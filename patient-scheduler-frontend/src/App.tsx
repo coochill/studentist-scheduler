@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthPage } from './components/AuthPage'
 import { endSession, isAuthenticated } from './auth'
 import { AppLayout } from './components/layout/AppLayout'
@@ -20,6 +20,38 @@ function App() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [shouldOpenAppointmentForm, setShouldOpenAppointmentForm] = useState(false)
+  const refreshVersion = useRef(0)
+
+  const refreshData = useCallback(async () => {
+    const version = ++refreshVersion.current
+
+    try {
+      const [patientData, appointmentData, caseTypeData] = await Promise.all([
+        api.getPatients(),
+        api.getAppointments(),
+        api.getCaseTypes(),
+      ])
+      if (version !== refreshVersion.current) return
+      setPatients(patientData)
+      setAppointments(appointmentData)
+      setCaseTypes(caseTypeData)
+    } catch {
+      if (version === refreshVersion.current) {
+        setLoadError('Unable to load live clinic data. Start the Laravel API and try again.')
+      }
+    } finally {
+      if (version === refreshVersion.current) {
+        setIsLoading(false)
+        setIsRefreshing(false)
+      }
+    }
+  }, [])
+
+  function refreshInBackground() {
+    setIsRefreshing(true)
+    setLoadError(null)
+    void refreshData()
+  }
 
   useEffect(() => {
     const preventStalePageRestore = (event: PageTransitionEvent) => {
@@ -43,65 +75,116 @@ function App() {
 
   useEffect(() => {
     if (!authenticated) return
-    Promise.all([api.getPatients(), api.getAppointments(), api.getCaseTypes()])
+    let active = true
+    const version = ++refreshVersion.current
+
+    Promise.all([
+      api.getPatients(),
+      api.getAppointments(),
+      api.getCaseTypes(),
+    ])
       .then(([patientData, appointmentData, caseTypeData]) => {
+        if (!active || version !== refreshVersion.current) return
         setPatients(patientData)
         setAppointments(appointmentData)
         setCaseTypes(caseTypeData)
       })
-      .catch(() => setLoadError('Unable to load live clinic data. Start the Laravel API and try again.'))
-      .finally(() => setIsLoading(false))
-  }, [authenticated])
+      .catch(() => {
+        if (active && version === refreshVersion.current) {
+          setLoadError('Unable to load live clinic data. Start the Laravel API and try again.')
+        }
+      })
+      .finally(() => {
+        if (active && version === refreshVersion.current) {
+          setIsLoading(false)
+          setIsRefreshing(false)
+        }
+      })
 
-  useEffect(() => {
-    if (!authenticated) return
-    const refreshAppointments = () => {
-      setIsRefreshing(true)
-      api.getAppointments().then(setAppointments).catch(() => undefined).finally(() => setIsRefreshing(false))
+    return () => {
+      active = false
     }
-    const interval = window.setInterval(refreshAppointments, 7000)
-    return () => window.clearInterval(interval)
   }, [authenticated])
 
   function addPatient(patient: Patient) {
     setPatients((current) => [...current, patient].sort((a, b) => `${a.last_name}${a.first_name}`.localeCompare(`${b.last_name}${b.first_name}`)))
+    refreshInBackground()
   }
 
   function addAppointment(appointment: Appointment) {
     setAppointments((current) => [...current, appointment].sort((a, b) => `${a.appointment_date}${a.start_time}`.localeCompare(`${b.appointment_date}${b.start_time}`)))
+    refreshInBackground()
   }
 
   function updatePatient(updated: Patient) {
     setPatients((current) =>
       current.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
     )
+    refreshInBackground()
   }
 
   function updateAppointment(updated: Appointment) {
     setAppointments((current) =>
       current.map((a) => (a.id === updated.id ? updated : a))
+        .sort((a, b) => `${a.appointment_date}${a.start_time}`.localeCompare(`${b.appointment_date}${b.start_time}`))
     )
+    refreshInBackground()
+  }
+
+  function deleteAppointment(id: number) {
+    setAppointments((current) => current.filter((appointment) => appointment.id !== id))
+    refreshInBackground()
+  }
+
+  function updateCaseTypes(items: CaseType[]) {
+    setCaseTypes(items)
+    refreshInBackground()
   }
 
   function renderPage() {
     if (activePage === 'Patients')
-  return (
-    <PatientsPage
+      return (
+        <PatientsPage
+          patients={patients}
+          appointments={appointments}
+          caseTypes={caseTypes}
+          isLoading={isLoading}
+          loadError={loadError}
+          onCreated={addPatient}
+          onUpdated={updatePatient}
+          onDeleted={(id) => {
+            setPatients((current) => current.filter((patient) => patient.id !== id))
+            void refreshData()
+          }}
+          onAppointmentUpdated={updateAppointment}
+          onAppointmentDeleted={deleteAppointment}
+        />
+      )
+    if (activePage === 'Appointments') {
+      return <AppointmentsPage
+        appointments={appointments}
+        patients={patients}
+        isLoading={isLoading}
+        isRefreshing={isRefreshing}
+        loadError={loadError}
+        autoOpenForm={shouldOpenAppointmentForm}
+        onAutoOpenHandled={() => setShouldOpenAppointmentForm(false)}
+        onCreated={addAppointment}
+        onUpdated={updateAppointment}
+        onDeleted={deleteAppointment}
+      />
+    }
+    if (activePage === 'Settings') return <SettingsPage caseTypes={caseTypes} isLoading={isLoading} loadError={loadError} onChanged={updateCaseTypes} />
+    return <DashboardPage
       patients={patients}
       appointments={appointments}
-      caseTypes={caseTypes}
       isLoading={isLoading}
       loadError={loadError}
-      onCreated={addPatient}
-      onUpdated={updatePatient}
-      onDeleted={(id) => setPatients((current) => current.filter((p) => p.id !== id))}
-      onAppointmentUpdated={updateAppointment}
-      onAppointmentDeleted={(id) => setAppointments((current) => current.filter((a) => a.id !== id))}
+      onSchedule={() => { setActivePage('Appointments'); setShouldOpenAppointmentForm(true) }}
+      onViewCalendar={() => setActivePage('Appointments')}
+      onUpdated={updateAppointment}
+      onDeleted={deleteAppointment}
     />
-  )
-    if (activePage === 'Appointments') return <AppointmentsPage appointments={appointments} patients={patients} isLoading={isLoading} isRefreshing={isRefreshing} loadError={loadError} autoOpenForm={shouldOpenAppointmentForm} onAutoOpenHandled={() => setShouldOpenAppointmentForm(false)} onCreated={addAppointment} onUpdated={(updated) => setAppointments((current) => current.map((item) => item.id === updated.id ? updated : item))} onDeleted={(id) => setAppointments((current) => current.filter((item) => item.id !== id))} />
-    if (activePage === 'Settings') return <SettingsPage caseTypes={caseTypes} isLoading={isLoading} loadError={loadError} onChanged={setCaseTypes} />
-    return <DashboardPage patients={patients} appointments={appointments} isLoading={isLoading} loadError={loadError} onSchedule={() => { setActivePage('Appointments'); setShouldOpenAppointmentForm(true) }} onViewCalendar={() => setActivePage('Appointments')} />
   }
 
   if (!authenticated) {
