@@ -17,6 +17,9 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
   const [description, setDescription] = useState('')
   const [tasks, setTasks] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [busyCaseTypeId, setBusyCaseTypeId] = useState<number | null>(null)
 
   function edit(item?: CaseType) {
     setEditing(item?.id ?? null)
@@ -25,11 +28,14 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
     setTasks(item?.checklist_items?.map((task) => task.title) ?? [])
     setOpen(true)
     setError(null)
+    setSuccess(null)
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
+    setSuccess(null)
+    setIsSaving(true)
     try {
       const payload = {
         name: name.trim(),
@@ -40,32 +46,63 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
         ? await api.updateCaseType(editing, payload)
         : await api.createCaseType(payload)
       onChanged(editing
-        ? caseTypes.map((item) => item.id === saved.id ? saved : item)
+        ? caseTypes.map((item) => item.id === saved.id ? saved : item).sort((a, b) => a.name.localeCompare(b.name))
         : [...caseTypes, saved].sort((a, b) => a.name.localeCompare(b.name)))
       setOpen(false)
+      setSuccess(`Case type ${editing ? 'updated' : 'created'}.`)
     } catch {
       setError('Unable to save this case type. The name may already exist.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function toggleActive(item: CaseType) {
+    setError(null)
+    setSuccess(null)
+    setBusyCaseTypeId(item.id)
+    try {
+      const saved = await api.updateCaseType(item.id, {
+        name: item.name,
+        description: item.description,
+        checklist_items: item.checklist_items?.map((task) => task.title) ?? [],
+        active: !item.active,
+      })
+      onChanged(caseTypes.map((current) => current.id === saved.id ? saved : current))
+      setSuccess(`${saved.name} ${saved.active ? 'activated' : 'deactivated'}.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : `Unable to ${item.active ? 'deactivate' : 'activate'} this case type.`)
+    } finally {
+      setBusyCaseTypeId(null)
     }
   }
 
   async function remove(item: CaseType) {
     if (!window.confirm(`Delete ${item.name}?`)) return
     setError(null)
+    setSuccess(null)
+    setBusyCaseTypeId(item.id)
     try {
       await api.deleteCaseType(item.id)
       onChanged(caseTypes.filter((current) => current.id !== item.id))
-    } catch {
-      setError('This case type cannot be deleted because a patient case is using it.')
+      setSuccess(`${item.name} deleted.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to delete this case type.')
+    } finally {
+      setBusyCaseTypeId(null)
     }
   }
 
   return (
     <section className="page-content">
+      <div className="page-heading">
+        <h1>System settings</h1>
+        <p>Manage your calendar integration and configure appointment case types.</p>
+      </div>
       <GoogleCalendarSettings />
 
       <div className="welcome-row">
         <div>
-          <p className="section-kicker">System settings</p>
           <h2>Case types</h2>
         </div>
         <button className="primary-button" onClick={() => edit()}>
@@ -75,6 +112,7 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
       </div>
 
       {(loadError || error) && <div className="api-alert" role="alert">{error || loadError}</div>}
+      {success && <div className="success-text" role="status">{success}</div>}
 
       {open && (
         <form className="case-type-form" onSubmit={save}>
@@ -102,7 +140,7 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
           </div>
           <div className="form-actions">
             <button type="button" className="text-button" onClick={() => setOpen(false)}>Cancel</button>
-            <button className="primary-button">{editing ? 'Save changes' : 'Add case type'}</button>
+            <button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving...' : editing ? 'Save changes' : 'Add case type'}</button>
           </div>
         </form>
       )}
@@ -116,10 +154,11 @@ export function SettingsPage({ caseTypes, isLoading, loadError, onChanged }: Set
               <div className="case-type-icon">CT</div>
               <div className="case-type-copy">
                 <strong>{item.name}</strong>
-                <span>{item.description || 'No description added'} · {item.checklist_items?.length || 0} checklist tasks</span>
+                <span>{item.description || 'No description added'} · {item.checklist_items?.length || 0} checklist tasks · {item.active ? 'Active' : 'Inactive'}</span>
               </div>
               <button className="text-button" onClick={() => edit(item)}>Edit</button>
-              <button className="danger-button" onClick={() => void remove(item)}>Delete</button>
+              <button className="text-button" disabled={busyCaseTypeId !== null} onClick={() => void toggleActive(item)}>{item.active ? 'Deactivate' : 'Activate'}</button>
+              <button className="danger-button" disabled={busyCaseTypeId !== null} onClick={() => void remove(item)}>Delete</button>
             </article>
           ))
         ) : (

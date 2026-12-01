@@ -170,7 +170,7 @@ function PatientCaseForm({ patientId, caseTypes, onCreated }: { patientId: numbe
             onChange={(e) => setCaseTypeId(e.target.value)}
           >
             <option value="">Select configured case type</option>
-            {caseTypes.map((ct) => (
+            {caseTypes.filter((ct) => ct.active).map((ct) => (
               <option key={ct.id} value={ct.id}>{ct.name}</option>
             ))}
           </select>
@@ -255,8 +255,8 @@ function PatientCaseForm({ patientId, caseTypes, onCreated }: { patientId: numbe
               value={caseTypeId}
               onChange={(e) => setCaseTypeId(e.target.value)}
             >
-              {caseTypes.map((ct) => (
-                <option key={ct.id} value={ct.id}>{ct.name}</option>
+              {caseTypes.filter((ct) => ct.active || ct.id === Number(caseTypeId)).map((ct) => (
+                <option key={ct.id} value={ct.id}>{ct.name}{ct.active ? '' : ' (Inactive)'}</option>
               ))}
             </select>
           </label>
@@ -338,8 +338,77 @@ function formatAppointmentTime(startTime: string, endTime: string) { const forma
 function TaskList({ tasks }: { tasks: PatientCaseTask[] }) { if (!tasks.length) return null; return <div className="task-list"><p className="task-list-title">Checklist</p>{tasks.map((task) => { const scheduled = (task.appointments ?? []).filter((appointment) => appointment.status !== 'cancelled'); return <div className={`task-row ${task.status === 'completed' ? 'completed' : ''}`} key={task.id}><span className={`task-check ${task.status === 'completed' ? 'done' : ''}`} aria-hidden="true">{task.status === 'completed' ? '✓' : ''}</span><div className="task-main"><strong>{task.title}</strong><span className={`status ${task.status}`}>{taskStatusLabel(task.status)}</span>{scheduled.length === 0 ? <small className="case-muted">Not yet scheduled.</small> : scheduled.map((appointment) => <small key={appointment.id}>{appointment.appointment_date} · {formatAppointmentTime(appointment.start_time, appointment.end_time)} ({appointment.status})</small>)}</div></div> })}</div> }
 
 function PatientAppointmentRow({ appointment, onUpdated, onDeleted }: { appointment: Appointment; onUpdated: (appointment: Appointment) => void; onDeleted: (id: number) => void }) {
-  const [isEditing, setIsEditing] = useState(false); const [date, setDate] = useState(appointment.appointment_date); const [status, setStatus] = useState(appointment.status); const [notes, setNotes] = useState(appointment.notes || ''); const [error, setError] = useState<string | null>(null)
-  async function save() { try { onUpdated(await api.updateAppointment(appointment.id, { task_ids: appointment.tasks.map((task) => task.id), appointment_date: date, start_time: appointment.start_time, end_time: appointment.end_time, status, notes: notes || null })); setIsEditing(false) } catch { setError('Unable to update this appointment.') } }
-  async function remove() { if (!window.confirm('Delete this appointment?')) return; try { await api.deleteAppointment(appointment.id); onDeleted(appointment.id) } catch { setError('Unable to delete this appointment.') } }
-  return <div className="patient-appointment-row"><div><strong>{appointment.appointment_date}</strong><span>{appointment.start_time} - {appointment.end_time}</span><small>{appointment.tasks?.length ? appointment.tasks.map((task) => task.title).join(', ') : appointment.patient_case.case_type.name}</small></div>{isEditing ? <div className="appointment-edit-fields"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="scheduled">Scheduled</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select><input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes" /><button className="text-button" onClick={() => void save()}>Save</button></div> : <div className="case-actions"><span className={`status ${appointment.status}`}>{appointment.status}</span><button className="text-button" onClick={() => setIsEditing(true)}>Edit</button><button className="danger-button" onClick={() => void remove()}>Delete</button></div>}{error && <small className="error-text">{error}</small>}</div>
+  const [isEditing, setIsEditing] = useState(false)
+  const [date, setDate] = useState(appointment.appointment_date)
+  const [startTime, setStartTime] = useState(appointment.start_time.slice(0, 5))
+  const [endTime, setEndTime] = useState(appointment.end_time.slice(0, 5))
+  const [status, setStatus] = useState(appointment.status)
+  const [notes, setNotes] = useState(appointment.notes || '')
+  const [error, setError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+
+  async function save() {
+    setError(null)
+    if (!date || !startTime || !endTime || endTime <= startTime) {
+      setError('Enter a date and a valid time range. End time must be later than start time.')
+      return
+    }
+    setIsSaving(true)
+    try {
+      onUpdated(await api.updateAppointment(appointment.id, {
+        task_ids: appointment.tasks.map((task) => task.id),
+        appointment_date: date,
+        start_time: startTime,
+        end_time: endTime,
+        status,
+        notes: notes || null,
+      }))
+      setIsEditing(false)
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to update this appointment.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm('Delete this appointment?')) return
+    setError(null)
+    try {
+      await api.deleteAppointment(appointment.id)
+      onDeleted(appointment.id)
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this appointment.')
+    }
+  }
+
+  return (
+    <div className="patient-appointment-row">
+      <div>
+        <strong>{appointment.appointment_date}</strong>
+        <span>{appointment.start_time} - {appointment.end_time}</span>
+        <small>{appointment.tasks?.length ? appointment.tasks.map((task) => task.title).join(', ') : appointment.patient_case.case_type.name}</small>
+      </div>
+      {isEditing ? (
+        <div className="appointment-edit-fields">
+          <label>Date<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+          <label>Start<input required type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></label>
+          <label>End<input required type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} /></label>
+          <select aria-label="Appointment status" value={status} onChange={(event) => setStatus(event.target.value)}>
+            <option value="scheduled">Scheduled</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+          </select>
+          <input aria-label="Appointment notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes" />
+          <button className="text-button" disabled={isSaving} onClick={() => void save()}>{isSaving ? 'Saving...' : 'Save changes'}</button>
+          <button className="text-button" disabled={isSaving} onClick={() => setIsEditing(false)}>Cancel</button>
+        </div>
+      ) : (
+        <div className="case-actions">
+          <span className={`status ${appointment.status}`}>{appointment.status}</span>
+          <button className="text-button" onClick={() => setIsEditing(true)}>Edit</button>
+          <button className="danger-button" onClick={() => void remove()}>Delete</button>
+        </div>
+      )}
+      {error && <small className="error-text" role="alert">{error}</small>}
+    </div>
+  )
 }

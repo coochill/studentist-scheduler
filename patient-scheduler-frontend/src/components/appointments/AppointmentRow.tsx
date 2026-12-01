@@ -15,6 +15,7 @@ export function AppointmentRow({ appointment, onUpdated, onDeleted }: { appointm
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [hours, minutes] = appointment.start_time.split(':')
   const hour = Number(hours)
   const patient = appointment.patient_case.patient
@@ -49,11 +50,14 @@ export function AppointmentRow({ appointment, onUpdated, onDeleted }: { appointm
   async function remove() {
     if (!window.confirm('Delete this appointment?')) return
     setError(null)
+    setIsDeleting(true)
     try {
       await api.deleteAppointment(appointment.id)
       onDeleted?.(appointment.id)
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this appointment.')
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -87,8 +91,8 @@ export function AppointmentRow({ appointment, onUpdated, onDeleted }: { appointm
         <>
           <span className={`status ${appointment.status}`}>{appointment.status.charAt(0).toUpperCase() + appointment.status.slice(1)}</span>
           <div className="case-actions">
-            <button className="text-button" onClick={startEditing}>Edit</button>
-            <button className="danger-button" onClick={() => void remove()}>Delete</button>
+            <button className="text-button" disabled={isDeleting} onClick={startEditing}>Edit</button>
+            <button className="danger-button" disabled={isDeleting} onClick={() => void remove()}>{isDeleting ? 'Deleting...' : 'Delete'}</button>
           </div>
         </>
       )}
