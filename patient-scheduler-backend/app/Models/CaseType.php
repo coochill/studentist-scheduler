@@ -7,8 +7,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CaseType extends Model
 {
-    protected $fillable = ['name', 'description'];
+    protected $fillable = ['name', 'description', 'active'];
 
+    protected function casts(): array
+    {
+        return [
+            'active' => 'boolean',
+        ];
+    }
 
     public function patientCases(): HasMany
     {

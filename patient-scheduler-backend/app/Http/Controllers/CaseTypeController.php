@@ -18,6 +18,7 @@ class CaseTypeController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $this->validatedData($request);
+        $validated['active'] = $validated['active'] ?? true;
 
         $caseType = DB::transaction(function () use ($validated) {
             $items = $validated['checklist_items'] ?? [];
@@ -79,9 +80,14 @@ class CaseTypeController extends Controller
 
     private function validatedData(Request $request, ?CaseType $caseType = null): array
     {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
+
         return $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('case_types', 'name')->ignore($caseType)],
             'description' => ['nullable', 'string'],
+            'active' => ['sometimes', 'boolean'],
             'checklist_items' => ['sometimes', 'array'],
             'checklist_items.*' => ['string', 'max:255'],
         ]);
