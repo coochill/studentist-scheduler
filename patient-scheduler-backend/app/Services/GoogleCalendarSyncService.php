@@ -88,6 +88,7 @@ class GoogleCalendarSyncService
                 'appointment_id' => $appointment->getKey(),
                 'exception' => $exception::class,
                 'code' => $exception->getCode(),
+                'message' => $exception->getMessage(),
             ]);
 
             return false;
@@ -214,12 +215,11 @@ class GoogleCalendarSyncService
             return $this->activeGoogleClient;
         }
 
-        $client->setClientId((string) config('services.google_calendar.client_id'));
-        $client->setClientSecret((string) config('services.google_calendar.client_secret'));
-        $client->setAccessToken(['refresh_token' => $connection->refresh_token]);
+       $client->setClientId((string) config('services.google_calendar.client_id'));
+$client->setClientSecret((string) config('services.google_calendar.client_secret'));
 
-        $token = $client->fetchAccessTokenWithRefreshToken($connection->refresh_token);
-        if (isset($token['error'])) {
+$token = $client->fetchAccessTokenWithRefreshToken($connection->refresh_token);
+if (isset($token['error'])) {
             if ($token['error'] === 'invalid_grant') {
                 $connection->update(['status' => 'revoked']);
             }
