@@ -62,6 +62,16 @@ Originally developed under the name **Studentist scheduler**, the project was re
 - Organize appointments around existing patient records and cases.
 - Maintain relationships between appointments and case-related tasks where applicable.
 
+### Google Calendar Integration
+
+- Connect a Google account through OAuth 2.0 authentication.
+- Synchronize SchedPx appointments with Google Calendar.
+- Automatically sync newly created appointments and appointment updates.
+- Support initial synchronization through a manual **Sync appointments** action.
+- Track failed synchronization attempts and allow users to retry them through Settings.
+- Use generic calendar event titles (`SchedPx Appointment`) to prevent patient names, notes, and clinical details from being exposed in Google Calendar.
+- Implement one-way synchronization, with SchedPx remaining the source of truth for appointment records.
+
 ### Dashboard and Navigation
 
 - Provide a centralized dashboard for accessing patient and scheduling information.
@@ -88,6 +98,8 @@ Originally developed under the name **Studentist scheduler**, the project was re
 | Web Server               | Nginx                                                  |
 | Development Tools        | Git, GitHub, VS Code                                   |
 | Performance Optimization | Laravel Eloquent eager loading, SQL query optimization |
+| External API Integration | Google Calendar API                                    |
+| Authentication           | Google OAuth 2.0                                       |
 
 ## Architecture
 
@@ -97,6 +109,7 @@ SchedPx follows a client-server architecture with separate frontend and backend 
 2. **Laravel REST API** — handles HTTP requests, validates input, performs application operations, and returns JSON responses.
 3. **MySQL database** — stores patient records, case types, patient cases, tasks, appointments, and their relationships.
 4. **Docker Compose** — coordinates the frontend, backend, web server, and database services in a local development environment.
+5. **Google Calendar API** — provides optional one-way appointment synchronization through OAuth 2.0, allowing SchedPx to send appointment information to a connected Google Calendar without allowing external calendar changes to modify patient records.
 
 ### Application Workflow
 
@@ -398,6 +411,12 @@ studentist-scheduler/
 - [x] Verify appointment validation and scheduling edge cases
 - [x] Improve targeted frontend refreshes after CRUD operations
 - [x] Expand automated backend and frontend tests
+- [x]  Google OAuth 2.0 account integration
+- [x] One-way Google Calendar appointment synchronization
+- [x] Automatic synchronization of new appointments and updates
+- [x] Manual initial appointment synchronization
+- [x] Failed synchronization tracking and retry functionality
+- [x] Privacy-conscious calendar event descriptions
 
 ## Project Status
 
@@ -407,7 +426,7 @@ The project uses a React and TypeScript frontend connected to a Laravel REST API
 
 Development has also included work on database query efficiency through Eloquent eager loading and benchmark experiments.
 
-The README and roadmap should be updated as additional workflows are verified and the application evolves.
+The application also includes an optional Google Calendar integration using OAuth 2.0. It supports one-way appointment synchronization, including automatic synchronization of new appointments and updates, manual initial synchronization, and retry handling for failed synchronization attempts. Calendar events use generic titles and exclude patient names, notes, and clinical details to minimize the exposure of sensitive information.
 
 ## Author
 
